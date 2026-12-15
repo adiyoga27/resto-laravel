@@ -14,9 +14,14 @@ use App\Models\RestaurantTable;
 use App\Services\ActivityLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class OrderController extends Controller
 {
+    private const DEFAULT_PER_PAGE = 20;
+
+    private const UNPAGINATED_LIMIT = 100;
+
     /**
      * List orders
      *
@@ -24,16 +29,42 @@ class OrderController extends Controller
      *
      * @authenticated
      *
+     * When `page` or `per_page` is sent, the response is a Laravel paginator object (`data`, `current_page`, `last_page`, `total`, ...).
+     * Without them, a plain array of the latest orders (capped at 100) is returned.
+     *
+     * @queryParam page integer Page number. Example: 1
+     * @queryParam per_page integer Items per page (1-100, default 20). Example: 20
+     * @queryParam status string Filter by status (baru/diproses/siap/selesai/dibatalkan). Example: selesai
+     * @queryParam start_date string Inclusive start date (Y-m-d). Example: 2026-11-01
+     * @queryParam end_date string Inclusive end date (Y-m-d). Example: 2026-11-30
+     *
      * @response 200 [{"id":1,"order_number":"ORD-20260101-ABC123","order_type":"delivery","order_status":"baru","subtotal":50000,"discount":0,"tax":0,"total":50000,"customer_name":"John","customer_phone":"08123456789","order_items":[{"id":1,"menu_item_id":1,"quantity":2,"price":25000,"subtotal":50000,"notes":null,"menu_item":{"id":1,"name":"Nasi Goreng","price":25000}}],"payments":[]}]
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $orders = Order::with(['orderItems.menuItem', 'payments'])
-            ->where('customer_id', auth()->id())
-            ->orderBy('created_at', 'desc')
-            ->get();
+        $validated = $request->validate([
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'status' => ['nullable', Rule::enum(OrderStatus::class)],
+            'start_date' => ['nullable', 'date_format:Y-m-d'],
+            'end_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:start_date'],
+        ]);
 
-        return response()->json($orders);
+        $query = Order::with(['orderItems.menuItem', 'payments'])
+            ->where('customer_id', auth()->id())
+            ->when($validated['status'] ?? null, fn ($query, string $status) => $query->where('order_status', $status))
+            ->when($validated['start_date'] ?? null, fn ($query, string $date) => $query->where('created_at', '>=', $date.' 00:00:00'))
+            ->when($validated['end_date'] ?? null, fn ($query, string $date) => $query->where('created_at', '<=', $date.' 23:59:59'))
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+
+        if ($request->hasAny(['page', 'per_page'])) {
+            return response()->json(
+                $query->paginate($validated['per_page'] ?? self::DEFAULT_PER_PAGE)->withQueryString()
+            );
+        }
+
+        return response()->json($query->limit(self::UNPAGINATED_LIMIT)->get());
     }
 
     /**

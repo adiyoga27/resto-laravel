@@ -18,16 +18,30 @@ class ReservationController extends Controller
      *
      * @authenticated
      *
+     * When `page` or `per_page` is sent, the response is a Laravel paginator object.
+     *
+     * @queryParam page integer Page number. Example: 1
+     * @queryParam per_page integer Items per page (1-100, default 20). Example: 20
+     *
      * @response 200 [{"id":1,"restaurant_table_id":1,"reservation_time":"2026-01-15 19:00:00","guest_count":4,"status":"pending","restaurant_table":{"id":1,"table_number":"T01","capacity":4}}]
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $reservations = Reservation::with('table')
-            ->where('customer_id', auth()->id())
-            ->orderBy('reservation_time', 'desc')
-            ->get();
+        $validated = $request->validate([
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
 
-        return response()->json($reservations);
+        $query = Reservation::with('restaurantTable')
+            ->where('customer_id', auth()->id())
+            ->orderByDesc('reservation_time')
+            ->orderByDesc('id');
+
+        if ($request->hasAny(['page', 'per_page'])) {
+            return response()->json($query->paginate($validated['per_page'] ?? 20)->withQueryString());
+        }
+
+        return response()->json($query->get());
     }
 
     /**
