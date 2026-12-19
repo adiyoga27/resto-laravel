@@ -68,6 +68,12 @@ return [
     'timezone' => 'UTC',
 
     /*
+    | Timezone used to interpret report date filters (data stays stored in UTC).
+    */
+
+    'local_timezone' => env('APP_LOCAL_TIMEZONE', 'Asia/Makassar'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------

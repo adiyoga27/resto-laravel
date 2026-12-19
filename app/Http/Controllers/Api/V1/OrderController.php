@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\RestaurantTable;
 use App\Services\ActivityLogger;
+use App\Support\LocalDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -35,8 +36,8 @@ class OrderController extends Controller
      * @queryParam page integer Page number. Example: 1
      * @queryParam per_page integer Items per page (1-100, default 20). Example: 20
      * @queryParam status string Filter by status (baru/diproses/siap/selesai/dibatalkan). Example: selesai
-     * @queryParam start_date string Inclusive start date (Y-m-d). Example: 2026-11-01
-     * @queryParam end_date string Inclusive end date (Y-m-d). Example: 2026-11-30
+     * @queryParam start_date string Inclusive start date (Y-m-d, restaurant local time). Example: 2026-11-01
+     * @queryParam end_date string Inclusive end date (Y-m-d, restaurant local time). Example: 2026-11-30
      *
      * @response 200 [{"id":1,"order_number":"ORD-20260101-ABC123","order_type":"delivery","order_status":"baru","subtotal":50000,"discount":0,"tax":0,"total":50000,"customer_name":"John","customer_phone":"08123456789","order_items":[{"id":1,"menu_item_id":1,"quantity":2,"price":25000,"subtotal":50000,"notes":null,"menu_item":{"id":1,"name":"Nasi Goreng","price":25000}}],"payments":[]}]
      */
@@ -53,8 +54,8 @@ class OrderController extends Controller
         $query = Order::with(['orderItems.menuItem', 'payments'])
             ->where('customer_id', auth()->id())
             ->when($validated['status'] ?? null, fn ($query, string $status) => $query->where('order_status', $status))
-            ->when($validated['start_date'] ?? null, fn ($query, string $date) => $query->where('created_at', '>=', $date.' 00:00:00'))
-            ->when($validated['end_date'] ?? null, fn ($query, string $date) => $query->where('created_at', '<=', $date.' 23:59:59'))
+            ->when($validated['start_date'] ?? null, fn ($query, string $date) => $query->where('created_at', '>=', LocalDate::startOfDayUtc($date)))
+            ->when($validated['end_date'] ?? null, fn ($query, string $date) => $query->where('created_at', '<=', LocalDate::endOfDayUtc($date)))
             ->orderByDesc('created_at')
             ->orderByDesc('id');
 
@@ -117,6 +118,7 @@ class OrderController extends Controller
 
         $order = Order::create([
             'customer_id' => auth()->id(),
+            'created_by' => $request->user()->isCustomer() ? null : auth()->id(),
             'restaurant_table_id' => $validated['restaurant_table_id'] ?? null,
             'channel' => OrderChannel::Mobile,
             'order_type' => OrderType::from($validated['order_type']),

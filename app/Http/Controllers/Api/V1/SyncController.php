@@ -52,6 +52,7 @@ class SyncController extends Controller
                 if ($action['action_type'] === 'order') {
                     $order = Order::create(array_merge($action['payload'], [
                         'customer_id' => auth()->id(),
+                        'created_by' => auth()->user()->isCustomer() ? null : auth()->id(),
                     ]));
                     $resourceId = $order->id;
                 } else {

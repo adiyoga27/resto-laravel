@@ -4,17 +4,20 @@ use App\Models\Order;
 use App\Models\User;
 
 /**
+ * Timestamps are stored in UTC; the comments show the matching WITA (UTC+8) time.
+ *
  * @return array{customer: User, early: Order, middle: Order, late: Order}
  */
 function createOrdersAcrossDates(): array
 {
+    config(['app.local_timezone' => 'Asia/Makassar']);
     $customer = User::factory()->customer()->create();
 
     return [
         'customer' => $customer,
-        'early' => Order::factory()->create(['customer_id' => $customer->id, 'created_at' => '2026-11-01 23:59:59']),
-        'middle' => Order::factory()->create(['customer_id' => $customer->id, 'created_at' => '2026-11-02 00:00:00']),
-        'late' => Order::factory()->create(['customer_id' => $customer->id, 'created_at' => '2026-11-03 23:59:59']),
+        'early' => Order::factory()->create(['customer_id' => $customer->id, 'created_at' => '2026-11-01 15:59:59']), // 01 Nov 23:59:59 WITA
+        'middle' => Order::factory()->create(['customer_id' => $customer->id, 'created_at' => '2026-11-01 16:00:00']), // 02 Nov 00:00:00 WITA
+        'late' => Order::factory()->create(['customer_id' => $customer->id, 'created_at' => '2026-11-03 15:59:59']), // 03 Nov 23:59:59 WITA
     ];
 }
 

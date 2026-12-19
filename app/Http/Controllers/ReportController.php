@@ -4,13 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Enums\OrderStatus;
 use App\Enums\TableStatus;
+use App\Enums\UserRole;
 use App\Models\AdditionalCost;
 use App\Models\MenuItem;
 use App\Models\Order;
 use App\Models\RestaurantTable;
+use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\ExcelExport;
-use Carbon\Carbon;
+use App\Support\LocalDate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -22,21 +24,26 @@ class ReportController extends Controller
     public function sales(Request $request): InertiaResponse
     {
         $period = $request->get('period', 'daily');
-        $startDate = $request->get('start_date') ? Carbon::parse($request->get('start_date')) : now()->startOfMonth();
-        $endDate = $request->get('end_date') ? Carbon::parse($request->get('end_date'))->endOfDay() : now()->endOfDay();
+        [$startDate, $endDate] = LocalDate::rangeFromRequest($request);
         $status = $request->get('status');
+        $isKasir = auth()->user()->isKasir();
+        $userId = $isKasir ? null : ($request->integer('user_id') ?: null);
 
         $query = Order::whereBetween('created_at', [$startDate, $endDate]);
 
-        if (auth()->user()->isKasir()) {
+        if ($isKasir) {
             $query->forKasir(auth()->id());
+        }
+
+        if ($userId) {
+            $query->forKasir($userId);
         }
 
         if ($status) {
             $query->where('order_status', $status);
         }
 
-        $orders = $query->with(['restaurantTable', 'createdBy'])->orderBy('created_at', 'desc')->paginate(20);
+        $orders = $query->with(['restaurantTable', 'createdBy'])->orderBy('created_at', 'desc')->paginate(20)->withQueryString();
 
         $revenueQuery = (clone $query);
 
@@ -51,11 +58,13 @@ class ReportController extends Controller
             'orders' => $orders,
             'totalRevenue' => (float) $totalRevenue,
             'totalOrders' => $totalOrders,
+            'users' => $isKasir ? [] : User::where('role', '!=', UserRole::Customer)->orderBy('name')->get(['id', 'name', 'role']),
             'filters' => [
                 'period' => $period,
-                'start_date' => $startDate->format('Y-m-d'),
-                'end_date' => $endDate->format('Y-m-d'),
+                'start_date' => LocalDate::toDateString($startDate),
+                'end_date' => LocalDate::toDateString($endDate),
                 'status' => $status,
+                'user_id' => $userId,
             ],
         ]);
     }
@@ -147,8 +156,7 @@ class ReportController extends Controller
 
     public function popularMenu(Request $request): InertiaResponse
     {
-        $startDate = $request->get('start_date') ? Carbon::parse($request->get('start_date')) : now()->startOfMonth();
-        $endDate = $request->get('end_date') ? Carbon::parse($request->get('end_date'))->endOfDay() : now()->endOfDay();
+        [$startDate, $endDate] = LocalDate::rangeFromRequest($request);
 
         $popularItems = MenuItem::with('category')
             ->withCount(['orderItems as total_orders' => function ($query) use ($startDate, $endDate) {
@@ -164,21 +172,21 @@ class ReportController extends Controller
                 });
             }], 'quantity')
             ->orderBy('total_orders', 'desc')
-            ->paginate(20);
+            ->paginate(20)
+            ->withQueryString();
 
         return Inertia::render('Reports/PopularMenu', [
             'popularItems' => $popularItems,
             'filters' => [
-                'start_date' => $startDate->format('Y-m-d'),
-                'end_date' => $endDate->format('Y-m-d'),
+                'start_date' => LocalDate::toDateString($startDate),
+                'end_date' => LocalDate::toDateString($endDate),
             ],
         ]);
     }
 
     public function tables(Request $request): InertiaResponse
     {
-        $startDate = $request->get('start_date') ? Carbon::parse($request->get('start_date')) : now()->startOfMonth();
-        $endDate = $request->get('end_date') ? Carbon::parse($request->get('end_date'))->endOfDay() : now()->endOfDay();
+        [$startDate, $endDate] = LocalDate::rangeFromRequest($request);
 
         $tableUsage = RestaurantTable::withCount(['orders' => function ($query) use ($startDate, $endDate) {
             $query->whereBetween('created_at', [$startDate, $endDate]);
@@ -187,31 +195,34 @@ class ReportController extends Controller
         return Inertia::render('Reports/Tables', [
             'tableUsage' => $tableUsage,
             'filters' => [
-                'start_date' => $startDate->format('Y-m-d'),
-                'end_date' => $endDate->format('Y-m-d'),
+                'start_date' => LocalDate::toDateString($startDate),
+                'end_date' => LocalDate::toDateString($endDate),
             ],
         ]);
     }
 
     public function exportSales(Request $request): Response
     {
-        $startDate = $request->get('start_date') ? Carbon::parse($request->get('start_date')) : now()->startOfMonth();
-        $endDate = $request->get('end_date') ? Carbon::parse($request->get('end_date'))->endOfDay() : now()->endOfDay();
+        [$startDate, $endDate] = LocalDate::rangeFromRequest($request);
 
         $orders = Order::whereBetween('created_at', [$startDate, $endDate])
             ->when($request->get('status'), fn ($query) => $query->where('order_status', $request->get('status')))
+            ->when(auth()->user()->isKasir(), fn ($query) => $query->forKasir(auth()->id()))
+            ->when(! auth()->user()->isKasir() && $request->integer('user_id'), fn ($query) => $query->forKasir($request->integer('user_id')))
+            ->with('createdBy')
             ->orderBy('created_at', 'desc')
             ->get();
 
         $excel = new ExcelExport;
-        $excel->addRow(['Order #', 'Tanggal', 'Tipe', 'Channel', 'Status', 'Total']);
+        $excel->addRow(['Order #', 'Tanggal', 'Tipe', 'Channel', 'Status', 'User', 'Total']);
         foreach ($orders as $order) {
             $excel->addRow([
                 $order->order_number,
-                $order->created_at->format('d/m/Y H:i'),
+                LocalDate::toDateTimeString($order->created_at),
                 $order->order_type->label(),
                 $order->channel->value,
                 $order->order_status->label(),
+                $order->createdBy?->name ?? '-',
                 number_format($order->total, 0, ',', '.'),
             ]);
         }
@@ -221,8 +232,7 @@ class ReportController extends Controller
 
     public function exportPopularMenu(Request $request): Response
     {
-        $startDate = $request->get('start_date') ? Carbon::parse($request->get('start_date')) : now()->startOfMonth();
-        $endDate = $request->get('end_date') ? Carbon::parse($request->get('end_date'))->endOfDay() : now()->endOfDay();
+        [$startDate, $endDate] = LocalDate::rangeFromRequest($request);
 
         $items = MenuItem::withCount(['orderItems as total_orders' => function ($query) use ($startDate, $endDate) {
             $query->whereHas('order', function ($q) use ($startDate, $endDate) {
@@ -246,8 +256,7 @@ class ReportController extends Controller
 
     public function exportTables(Request $request): Response
     {
-        $startDate = $request->get('start_date') ? Carbon::parse($request->get('start_date')) : now()->startOfMonth();
-        $endDate = $request->get('end_date') ? Carbon::parse($request->get('end_date'))->endOfDay() : now()->endOfDay();
+        [$startDate, $endDate] = LocalDate::rangeFromRequest($request);
 
         $tableUsage = RestaurantTable::withCount(['orders' => function ($query) use ($startDate, $endDate) {
             $query->whereBetween('created_at', [$startDate, $endDate]);

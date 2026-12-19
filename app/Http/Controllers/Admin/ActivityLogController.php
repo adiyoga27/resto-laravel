@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\User;
 use App\Services\ExcelExport;
-use Carbon\Carbon;
+use App\Support\LocalDate;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Inertia\Inertia;
@@ -16,8 +16,7 @@ class ActivityLogController extends Controller
 {
     public function index(Request $request): InertiaResponse
     {
-        $startDate = $request->filled('start_date') ? Carbon::parse($request->string('start_date')) : now()->startOfMonth();
-        $endDate = $request->filled('end_date') ? Carbon::parse($request->string('end_date'))->endOfDay() : now()->endOfDay();
+        [$startDate, $endDate] = LocalDate::rangeFromRequest($request);
 
         $logs = ActivityLog::with('user')
             ->when($request->filled('search'), function ($query) use ($request) {
@@ -44,8 +43,7 @@ class ActivityLogController extends Controller
 
     public function export(Request $request): Response
     {
-        $startDate = $request->filled('start_date') ? Carbon::parse($request->string('start_date')) : now()->startOfMonth();
-        $endDate = $request->filled('end_date') ? Carbon::parse($request->string('end_date'))->endOfDay() : now()->endOfDay();
+        [$startDate, $endDate] = LocalDate::rangeFromRequest($request);
 
         $logs = ActivityLog::with('user')
             ->when($request->filled('search'), function ($query) use ($request) {
@@ -64,7 +62,7 @@ class ActivityLogController extends Controller
         $excel->addRow(['Tanggal', 'User', 'Aksi', 'Deskripsi', 'IP Address', 'Perangkat']);
         foreach ($logs as $log) {
             $excel->addRow([
-                $log->created_at->format('d/m/Y H:i'),
+                LocalDate::toDateTimeString($log->created_at),
                 $log->user?->name ?? 'Sistem',
                 $log->action,
                 $log->description ?? '',

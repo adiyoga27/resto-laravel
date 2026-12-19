@@ -7,7 +7,7 @@ use App\Models\Ingredient;
 use App\Models\MenuItem;
 use App\Models\StockLog;
 use App\Services\ActivityLogger;
-use Carbon\Carbon;
+use App\Support\LocalDate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -17,19 +17,19 @@ class StockLogController extends Controller
 {
     public function index(Request $request): Response
     {
-        $startDate = $request->get('start_date') ? Carbon::parse($request->get('start_date')) : now()->startOfMonth();
-        $endDate = $request->get('end_date') ? Carbon::parse($request->get('end_date'))->endOfDay() : now()->endOfDay();
+        [$startDate, $endDate] = LocalDate::rangeFromRequest($request);
 
         $logs = StockLog::with(['ingredient', 'menuItem', 'user'])
             ->whereBetween('created_at', [$startDate, $endDate])
             ->orderBy('created_at', 'desc')
-            ->paginate(20);
+            ->paginate(20)
+            ->withQueryString();
 
         return Inertia::render('Admin/StockLogs/Index', [
             'logs' => $logs,
             'filters' => [
-                'start_date' => $startDate->format('Y-m-d'),
-                'end_date' => $endDate->format('Y-m-d'),
+                'start_date' => LocalDate::toDateString($startDate),
+                'end_date' => LocalDate::toDateString($endDate),
             ],
         ]);
     }

@@ -6,7 +6,7 @@ use App\Models\CashFlow;
 use App\Models\Order;
 use App\Services\ActivityLogger;
 use App\Services\ExcelExport;
-use Carbon\Carbon;
+use App\Support\LocalDate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -17,15 +17,15 @@ class CashFlowController extends Controller
 {
     public function index(Request $request): InertiaResponse
     {
-        $startDate = $request->get('start_date') ? Carbon::parse($request->get('start_date')) : now()->startOfMonth();
-        $endDate = $request->get('end_date') ? Carbon::parse($request->get('end_date'))->endOfDay() : now()->endOfDay();
+        [$startDate, $endDate] = LocalDate::rangeFromRequest($request);
 
-        $entries = CashFlow::with('creator')->betweenDates($startDate, $endDate)
+        $entries = CashFlow::with('creator')->betweenDates(LocalDate::toDateString($startDate), LocalDate::toDateString($endDate))
             ->orderBy('date', 'desc')
             ->orderBy('created_at', 'desc')
-            ->paginate(20);
+            ->paginate(20)
+            ->withQueryString();
 
-        $totals = CashFlow::posted()->betweenDates($startDate, $endDate)
+        $totals = CashFlow::posted()->betweenDates(LocalDate::toDateString($startDate), LocalDate::toDateString($endDate))
             ->selectRaw("SUM(CASE WHEN type = 'debit' THEN amount ELSE 0 END) as total_debit")
             ->selectRaw("SUM(CASE WHEN type = 'kredit' THEN amount ELSE 0 END) as total_kredit")
             ->first();
@@ -40,8 +40,8 @@ class CashFlowController extends Controller
             'totalKredit' => (float) $totalKredit,
             'saldo' => (float) $saldo,
             'filters' => [
-                'start_date' => $startDate->format('Y-m-d'),
-                'end_date' => $endDate->format('Y-m-d'),
+                'start_date' => LocalDate::toDateString($startDate),
+                'end_date' => LocalDate::toDateString($endDate),
             ],
         ]);
     }
@@ -155,20 +155,20 @@ class CashFlowController extends Controller
 
     public function posting(Request $request): InertiaResponse
     {
-        $startDate = $request->get('start_date') ? Carbon::parse($request->get('start_date')) : now()->startOfMonth();
-        $endDate = $request->get('end_date') ? Carbon::parse($request->get('end_date'))->endOfDay() : now()->endOfDay();
+        [$startDate, $endDate] = LocalDate::rangeFromRequest($request);
 
         $orders = Order::where('order_status', 'selesai')
             ->where('is_posted_to_cash_flow', false)
             ->whereBetween('created_at', [$startDate, $endDate])
             ->orderBy('created_at', 'desc')
-            ->paginate(20);
+            ->paginate(20)
+            ->withQueryString();
 
         return Inertia::render('Reports/CashFlowPosting', [
             'orders' => $orders,
             'filters' => [
-                'start_date' => $startDate->format('Y-m-d'),
-                'end_date' => $endDate->format('Y-m-d'),
+                'start_date' => LocalDate::toDateString($startDate),
+                'end_date' => LocalDate::toDateString($endDate),
             ],
         ]);
     }
@@ -217,10 +217,9 @@ class CashFlowController extends Controller
 
     public function export(Request $request): Response
     {
-        $startDate = $request->get('start_date') ? Carbon::parse($request->get('start_date')) : now()->startOfMonth();
-        $endDate = $request->get('end_date') ? Carbon::parse($request->get('end_date'))->endOfDay() : now()->endOfDay();
+        [$startDate, $endDate] = LocalDate::rangeFromRequest($request);
 
-        $entries = CashFlow::betweenDates($startDate, $endDate)
+        $entries = CashFlow::betweenDates(LocalDate::toDateString($startDate), LocalDate::toDateString($endDate))
             ->orderBy('date', 'desc')
             ->get();
 

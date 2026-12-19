@@ -12,6 +12,7 @@ const props = defineProps({
     orders: Object,
     totalRevenue: Number,
     totalOrders: Number,
+    users: { type: Array, default: () => [] },
     filters: Object,
 });
 
@@ -22,6 +23,7 @@ const filterForm = useForm({
     start_date: props.filters.start_date,
     end_date: props.filters.end_date,
     status: props.filters.status ?? '',
+    user_id: props.filters.user_id ?? '',
 });
 
 const applyFilter = () => {
@@ -85,7 +87,7 @@ defineOptions({ layout: AppLayout });
     <div>
         <PageHeader title="Laporan Penjualan" subtitle="Rekap transaksi penjualan">
             <a
-                :href="route('reports.sales.export', { start_date: filterForm.start_date, end_date: filterForm.end_date, status: filterForm.status })"
+                :href="route('reports.sales.export', { start_date: filterForm.start_date, end_date: filterForm.end_date, status: filterForm.status, user_id: filterForm.user_id })"
                 class="btn-success"
             >
                 <svg class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
@@ -112,6 +114,13 @@ defineOptions({ layout: AppLayout });
                         <option value="siap">Siap</option>
                         <option value="selesai">Selesai</option>
                         <option value="dibatalkan">Dibatalkan</option>
+                    </select>
+                </div>
+                <div v-if="users.length" class="sm:w-52">
+                    <label class="label">User</label>
+                    <select v-model="filterForm.user_id" class="input">
+                        <option value="">Semua User</option>
+                        <option v-for="user in users" :key="user.id" :value="user.id">{{ user.name }} ({{ user.role }})</option>
                     </select>
                 </div>
                 <button type="submit" class="btn-primary">Terapkan</button>
@@ -149,6 +158,7 @@ defineOptions({ layout: AppLayout });
                             <th class="table-th">Tipe</th>
                             <th class="table-th">Channel</th>
                             <th class="table-th">Status</th>
+                            <th class="table-th">User</th>
                             <th class="table-th text-right">Total</th>
                             <th v-if="isAdmin" class="table-th text-right">Aksi</th>
                         </tr>
@@ -164,6 +174,7 @@ defineOptions({ layout: AppLayout });
                             <td class="table-td">
                                 <StatusBadge :value="order.order_status">{{ statusLabel[order.order_status] }}</StatusBadge>
                             </td>
+                            <td class="table-td text-slate-600">{{ order.created_by?.name ?? '-' }}</td>
                             <td class="table-td text-right font-bold text-slate-800">{{ money(order.total) }}</td>
                             <td v-if="isAdmin" class="table-td">
                                 <div class="flex justify-end gap-1.5">
@@ -180,7 +191,7 @@ defineOptions({ layout: AppLayout });
                             </td>
                         </tr>
                         <tr v-if="!orders.data.length">
-                            <td :colspan="isAdmin ? 7 : 6" class="px-6 py-16 text-center">
+                            <td :colspan="isAdmin ? 8 : 7" class="px-6 py-16 text-center">
                                 <p class="text-4xl">📊</p>
                                 <p class="mt-2 font-medium text-slate-500">Belum ada transaksi pada rentang tanggal ini</p>
                             </td>
